@@ -27,7 +27,6 @@ logger = logging.getLogger("GLaDOS")
 
 # ==================== 配置 ====================
 CHECKIN_URL = "https://glados.cloud/api/user/checkin"
-CHALLENGE_URL = "https://glados.cloud/api/user/checkin/challenge"
 STATUS_URL = "https://glados.cloud/api/user/status"
 POINTS_URL = "https://glados.cloud/api/user/points"
 EXCHANGE_URL = "https://glados.cloud/api/user/exchange"
@@ -590,24 +589,8 @@ def classify_checkin(code: Any, message: str) -> str:
 
 @retry_on_failure()
 def checkin_request(session: requests.Session, headers: Dict[str, str]) -> Dict[str, Any]:
-    """先完成官网的 nonce 校验；需交互验证码时停止，不发旧版签到请求。"""
-    r = session.get(CHALLENGE_URL, headers=headers, timeout=TIMEOUT)
-    r.raise_for_status()
-    challenge = require_json(r)
-    nonce = challenge.get("nonce")
-    if challenge.get("code") != 0 or not isinstance(nonce, str) or not nonce:
-        raise RuntimeError("无法取得有效签到校验，请在官网查看；未提交签到")
-    if challenge.get("turnstile"):
-        raise RuntimeError("官网要求交互验证码，请在浏览器完成签到；未提交自动签到")
-    # 与官网 2026-12-14 前端的 checkinProof 和最小等待时间一致。
-    time.sleep(2.6)
-    payload = {
-        **PAYLOAD,
-        "nonce": nonce,
-        "proof": hashlib.sha256((nonce + ".glados-observe-v1").encode("utf-8")).hexdigest(),
-        "tsState": "off",
-    }
-    r = session.post(CHECKIN_URL, headers=headers, json=payload, timeout=TIMEOUT)
+    """执行签到请求（带重试）"""
+    r = session.post(CHECKIN_URL, headers=headers, json=PAYLOAD, timeout=TIMEOUT)
     r.raise_for_status()
     return require_json(r)  # 非 JSON 响应抛异常进入重试（M1）
 
